@@ -2085,7 +2085,7 @@ def get_solr_data_search(query_list, offset, response, limit, is_chinese, boost_
         results = results.rename(columns={'common_name': 'common_name_c', 'rank_id': 'rank'})
 
         # 一定要有的欄位
-        musthave_cols = ['formatted_search_name','taxon_name_id','formatted_accepted_name','name_author','common_name_c','rank','status',
+        musthave_cols = ['formatted_search_name','taxon_name_id','formatted_accepted_name','name_author','search_name_author','common_name_c','rank','status',
                         'kingdom', 'kingdom_c', 'taxon_group', 'taxon_group_c', 'is_endemic', 'alien_type']
 
         for m in musthave_cols:
@@ -2093,6 +2093,8 @@ def get_solr_data_search(query_list, offset, response, limit, is_chinese, boost_
                 results[m] = None
 
         results['name'] = results.apply(lambda x: x.formatted_search_name if x.taxon_name_id else x.formatted_accepted_name, axis=1)
+        # 學名列顯示該學名本身的作者；中文名列顯示的是有效名，用有效名作者
+        results['author'] = results.apply(lambda x: x.search_name_author if x.taxon_name_id else x.name_author, axis=1)
 
         results = results.replace({np.nan: None})
 
@@ -2266,6 +2268,13 @@ def get_conditioned_solr_search(req):
 
         keyword = unicode_to_plain(keyword)
 
+        # 學名＋作者欄位（search_name_with_author 等）在索引時已去重音，關鍵字也用同樣方式處理
+        # 只用在非中文查詢（NFKD 會改到部分中文字）
+        if not is_chinese:
+            keyword_plain = normalize_search_text(keyword)
+            keyword_plain_reg_ = case_insensitive_regex(escape_solr_query(keyword_plain))
+            keyword_plain_wo_rank_reg_ = case_insensitive_regex(escape_solr_query(remove_rank_char(keyword_plain)))
+
         keyword_wo_rank = remove_rank_char(keyword)
         keyword_wo_rank = escape_solr_query(keyword_wo_rank)
         keyword_wo_rank = process_text_variants(keyword_wo_rank)
@@ -2288,19 +2297,36 @@ def get_conditioned_solr_search(req):
         keyword_type = req.get('name-select','equal')
 
         
-        if keyword_type == "equal":
-            # 中文名可能有異體字 英文名有大小寫問題 要修改成REGEXP
-            keyword_str = f"search_name:/{keyword}/ OR search_name_wo_rank:/{keyword_wo_rank}/ OR search_name:/{keyword_reg_}/ OR search_name_wo_rank:/{keyword_wo_rank_reg_}/"
-        elif keyword_type == "startwith":
-            keyword_str = f"search_name:/{keyword}.*/ OR search_name_wo_rank:/{keyword_wo_rank}.*/ OR search_name:/{keyword_reg_}.*/ OR search_name_wo_rank:/{keyword_wo_rank_reg_}.*/"
-        else: # contain
-            keyword_str = f"search_name:/.*{keyword}.*/ OR search_name_wo_rank:/.*{keyword_wo_rank}.*/ OR search_name:/.*{keyword_reg_}.*/ OR search_name_wo_rank:/.*{keyword_wo_rank_reg_}.*/"
+        if is_chinese:
+            if keyword_type == "equal":
+                # 中文名可能有異體字 英文名有大小寫問題 要修改成REGEXP
+                keyword_str = f"search_name:/{keyword}/ OR search_name_wo_rank:/{keyword_wo_rank}/ OR search_name:/{keyword_reg_}/ OR search_name_wo_rank:/{keyword_wo_rank_reg_}/"
+            elif keyword_type == "startwith":
+                keyword_str = f"search_name:/{keyword}.*/ OR search_name_wo_rank:/{keyword_wo_rank}.*/ OR search_name:/{keyword_reg_}.*/ OR search_name_wo_rank:/{keyword_wo_rank_reg_}.*/"
+            else: # contain
+                keyword_str = f"search_name:/.*{keyword}.*/ OR search_name_wo_rank:/.*{keyword_wo_rank}.*/ OR search_name:/.*{keyword_reg_}.*/ OR search_name_wo_rank:/.*{keyword_wo_rank_reg_}.*/"
+
+            # 排序加權（常數分數）：完全相符 3 分 > 開頭相符 2 分 > 其他 1 分
+            exact_q = f"search_name:/{keyword_reg_}/ OR search_name_wo_rank:/{keyword_wo_rank_reg_}/"
+            prefix_q = f"search_name:/{keyword_reg_}.*/ OR search_name_wo_rank:/{keyword_wo_rank_reg_}.*/"
+        else:
+            # 學名：可只輸入學名，也可輸入「學名 + 作者」
+            # with_author 欄位一定以學名開頭（無作者時等於學名），所以開頭為／包含只查 with_author 欄位即可
+            name_exact = f"search_name:/{keyword_reg_}/ OR search_name_wo_rank:/{keyword_wo_rank_reg_}/"
+            author_exact = f"search_name_with_author:/{keyword_plain_reg_}/ OR search_name_wo_rank_with_author:/{keyword_plain_wo_rank_reg_}/"
+            author_prefix = f"search_name_with_author:/{keyword_plain_reg_}.*/ OR search_name_wo_rank_with_author:/{keyword_plain_wo_rank_reg_}.*/"
+            if keyword_type == "equal":
+                keyword_str = f"{name_exact} OR {author_exact}"
+            elif keyword_type == "startwith":
+                keyword_str = author_prefix
+            else: # contain
+                keyword_str = f"search_name_with_author:/.*{keyword_plain_reg_}.*/ OR search_name_wo_rank_with_author:/.*{keyword_plain_wo_rank_reg_}.*/"
+
+            exact_q = f"{name_exact} OR {author_exact}"
+            prefix_q = author_prefix
 
         query_list.append(keyword_str)
 
-        # 排序加權（常數分數）：完全相符 6 分 > 開頭相符 3 分 > 其他 1 分
-        exact_q = f"search_name:/{keyword_reg_}/ OR search_name_wo_rank:/{keyword_wo_rank_reg_}/"
-        prefix_q = f"search_name:/{keyword_reg_}.*/ OR search_name_wo_rank:/{keyword_wo_rank_reg_}.*/"
         boost_query = f"({exact_q})^=3 OR ({prefix_q})^=2 OR (*:*)^=1"
 
     # 如果沒有keyword的話 要排除掉搜尋中文名的資料 不然會有重複的問題

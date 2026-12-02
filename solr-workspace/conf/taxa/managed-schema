@@ -456,6 +456,10 @@
  <field name="search_name" type="string"/>
  <field name="search_name_wo_rank" type="string"/>
  <field name="formatted_search_name" type="string"/>
+ <!-- 以下三個為 search name 本身的作者（中文名列為空值）；雜交公式名作者為空，with_author 用親本組合 -->
+ <field name="search_name_author" type="string"/> <!-- 顯示用，保留原樣 -->
+ <field name="search_name_with_author" type="string"/> <!-- 搜尋用：學名 + 作者，已去重音 -->
+ <field name="search_name_wo_rank_with_author" type="string"/> <!-- 搜尋用：省略階層詞的學名 + 作者，已去重音 -->
  <field name="taxon_name_id" type="string"/> <!-- 這邊是search name的taxon_name_id 若是中文名則為空值 -->
  <field name="rank_id" type="string"/>
   <!-- 以下為對到taxon的資訊 -->

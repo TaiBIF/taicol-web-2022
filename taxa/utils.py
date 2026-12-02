@@ -11,6 +11,7 @@ import time
 import requests
 import unicodedata
 import re
+import html
 from typing import List, Dict
 
 db_settings = {
@@ -271,6 +272,32 @@ def is_alpha(word):
         return False
 
 
+def case_insensitive_regex(text):
+    """把英文字母改成 [Aa] 形式（給 Solr string 欄位的 regex 用）"""
+    return ''.join(f"[{j.upper()}{j.lower()}]" if is_alpha(j) else j for j in text)
+
+
+# 學名＋作者搜尋欄位用的字串正規化
+# 注意：update-service utils/names.py 與 taicol-api scripts/backfill_search_name_author.py 各有一份
+# 相同的 normalize_search_text，三份必須保持一致，否則索引與查詢的字串會對不上。
+_SEARCH_CHAR_MAP = str.maketrans({
+    'ø': 'o', 'Ø': 'O', 'æ': 'ae', 'Æ': 'AE', 'œ': 'oe', 'Œ': 'OE',
+    'ł': 'l', 'Ł': 'L', 'ß': 'ss', 'đ': 'd', 'Đ': 'D', 'ı': 'i',
+    '’': "'", '‘': "'", 'ʼ': "'", '`': "'",
+})
+
+
+def normalize_search_text(text):
+    """搜尋用字串：去 HTML 標籤／實體、去重音、合併空白。只用在學名（非中文）。"""
+    if not text:
+        return ''
+    text = html.unescape(re.sub(r'<[^>]+>', '', str(text)))
+    text = unicodedata.normalize('NFKD', text)
+    text = ''.join(c for c in text if not unicodedata.combining(c))
+    text = text.translate(_SEARCH_CHAR_MAP)
+    return ' '.join(text.split())
+
+
 def create_conservation_note(data):
 
     # 保育資訊
@@ -491,7 +518,7 @@ def return_download_file_by_solr(query_list, is_chinese, boost_query='*:*', sort
         df = df.replace({np.nan: '', None: ''})
 
         # 欄位順序
-        cols = ['search_name','usage_status','taxon_id','name_id','simple_name','name_author','formatted_name','synonyms','formatted_synonyms','misapplied','formatted_misapplied','rank',
+        cols = ['search_name','search_name_author','usage_status','taxon_id','name_id','simple_name','name_author','formatted_name','synonyms','formatted_synonyms','misapplied','formatted_misapplied','rank',
                 'common_name_c','alternative_name_c','is_hybrid','is_in_taiwan','is_endemic','alien_type','alien_status_note','is_fossil','is_terrestrial','is_freshwater',
                 'is_brackish','is_marine','not_official','cites','iucn','redlist','protected','sensitive','created_at','updated_at',
                 'kingdom','kingdom_c','phylum','phylum_c','class','class_c','order','order_c','family','family_c','genus','genus_c']
