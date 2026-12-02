@@ -1,89 +1,121 @@
 #!/bin/bash
+# 一鍵部署：本機 build → 同步到伺服器 → 伺服器 git pull → 重啟對應容器
+# 詳細說明見 DEPLOY.md
 set -euo pipefail
 
 ENV=${1:-}
-if [[ "$ENV" != "staging" && "$ENV" != "production" ]]; then
-  echo "用法: ./scripts/build_deploy.sh [staging|production]"
-  exit 1
-fi
+TARGET_PART=${2:-}
+ASSUME_YES=${3:-}   # 加上 -y 會略過所有確認
 
-# 依環境綁定目標主機，避免 build 了某環境卻 rsync 到另一台
+usage() {
+  echo "用法: ./build_deploy.sh [staging|production] [code|web|admin|all] [-y]"
+  echo "  code  = 只改了 Django（Python、模板、翻譯檔），不需 build"
+  echo "  web   = 改了前台 React（react_src）"
+  echo "  admin = 改了管理後台（react-backend）"
+  echo "  all   = 前台與後台都改了"
+  echo "  -y    = 略過確認（選用）"
+  exit 1
+}
+[[ "$ENV" == "staging" || "$ENV" == "production" ]] || usage
+[[ "$TARGET_PART" =~ ^(code|web|admin|all)$ ]] || usage
+
 if [ "$ENV" == "production" ]; then
-  TARGET="tc-prod"
+  TARGET="tc-prod"; MK="prod"
 else
-  TARGET="tc-stag"
+  TARGET="tc-stag"; MK="stag"
 fi
-# Node 版本：照 .nvmrc（16）。nvm 是 shell 函式，腳本裡要先載入 nvm.sh；
-# nvm.sh 跟 set -euo pipefail 不相容（載入時就會非 0 結束），載入與切換時暫時關掉
-export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
-if [ ! -s "$NVM_DIR/nvm.sh" ]; then
-  echo "找不到 nvm（$NVM_DIR/nvm.sh），請先安裝 nvm 或設定 NVM_DIR"
-  exit 1
-fi
-set +euo pipefail
-. "$NVM_DIR/nvm.sh"
-nvm use
-NVM_RC=$?
-set -euo pipefail
-if [ "$NVM_RC" -ne 0 ]; then
-  echo "nvm 切換失敗：沒有 .nvmrc 指定的 Node $(cat .nvmrc)？請先執行 nvm install $(cat .nvmrc)"
-  exit 1
-fi
-echo "=== 使用 Node $(node -v) ==="
-
 REMOTE_PATH="~/taicol-web-2022/"
 SSH_OPT="ssh -p 22 -i ~/.ssh/aws-taibif-21.pem"
 
-# build 時會寫死進程式的變數：缺任何一個就停。
-# 不檢查的話，缺的值會被默默補上：webpack 變成 undefined，Next.js 則會沿用本機 app/.env 或 .env.production 的值
-check_env() {  # 用法：check_env <檔案> <變數>...
-  local f=$1; shift
-  if [ ! -f "$f" ]; then
-    echo "找不到 ${f}，請參考同一層的 dotenv.build.example 建立"
-    exit 1
+confirm() {
+  if [[ "$ASSUME_YES" != "-y" ]]; then
+    read -r -p "$1 按 Enter 繼續，Ctrl-C 取消： " _
   fi
-  local k
-  for k in "$@"; do
-    grep -qE "^${k}=.+" "$f" || { echo "${f} 缺少 ${k}"; exit 1; }
-  done
-  echo "  ${f}"
-  grep -E "^($(IFS='|'; echo "$*"))=" "$f" | sed 's/^/    /'
 }
 
-echo "=== [$ENV] 這次 build 會寫死的值 ==="
-check_env ".env.$ENV" REACT_API_URL TAICOL_API_URL NEXT_PUBLIC_PAGINATE_LIMIT
-check_env "react-backend/app/.env.$ENV" NEXT_PUBLIC_DOMAIN NEXT_PUBLIC_WEB_PUBLIC_DOMAIN NEXT_PUBLIC_PAGINATE_LIMIT
-echo ""
+DO_WEB=false; DO_ADMIN=false
+[[ "$TARGET_PART" == "web" || "$TARGET_PART" == "all" ]] && DO_WEB=true
+[[ "$TARGET_PART" == "admin" || "$TARGET_PART" == "all" ]] && DO_ADMIN=true
 
-echo "=== [$ENV] 建置 Django 前端 (react_src) using .env.$ENV ==="
-ENV_FILE=".env.$ENV" npx webpack --mode production
-
-echo "=== [$ENV] 建置 React backend (Next.js) using .env.$ENV ==="
-rm -rf react-backend/app/.next
-(
-  cd react-backend/app
-  # dotenv-cli 不在 package.json，用 --package 指定（只有 npx dotenv 會找不到執行檔）
-  npx --yes --package=dotenv-cli@7.4.2 dotenv -e ".env.$ENV" -- npm run build
-)
-
-echo ""
-echo "=== [$ENV] 準備 rsync 到 $TARGET ==="
-echo "先以 dry-run 顯示 .next 會被刪除/變更的檔案："
-rsync -aRv --no-perms --delete -n react-backend/app/.next "$TARGET:$REMOTE_PATH" -e "$SSH_OPT"
-
-echo ""
-read -r -p "以上 .next 變更無誤？按 Enter 實際同步，Ctrl-C 取消： " _
-
-# React backend .next（--delete 移除目標端殘留的舊/dev 檔案）
-rsync -aRv --no-perms --delete react-backend/app/.next "$TARGET:$REMOTE_PATH" -e "$SSH_OPT"
-
-# Django 前端 bundle（*.js glob，覆蓋即可，不需 --delete）
-rsync -aRv --no-perms static/react_component/*.js "$TARGET:$REMOTE_PATH" -e "$SSH_OPT"
-
-echo ""
-echo "部署完成。接著登入 ${TARGET}，於專案目錄執行："
-if [ "$ENV" == "production" ]; then
-  echo "  make prod-up   （必要時先 make prod-build）"
-else
-  echo "  make stag-up   （必要時先 make stag-build）"
+# ===== 部署前檢查 =====
+# 1) 伺服器是 git pull 遠端，所以本機的 commit 必須已 push
+if git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
+  git fetch -q
+  if [ -n "$(git log '@{u}..HEAD' --oneline)" ]; then
+    echo "錯誤：有尚未 push 的 commit，請先 git push。"; exit 1
+  fi
+  if [ -n "$(git log 'HEAD..@{u}' --oneline)" ]; then
+    echo "錯誤：本機落後遠端，請先 git pull。"; exit 1
+  fi
 fi
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+  echo "警告：有尚未 commit 的修改，build 出來的內容會和伺服器 pull 到的程式碼不一致。"
+  confirm "確定要繼續？"
+fi
+
+# 2) build 一律用 Node 16（前台與後台相同）：自動依 .nvmrc 切換
+if $DO_WEB || $DO_ADMIN; then
+  NVM_SH="${NVM_DIR:-$HOME/.nvm}/nvm.sh"
+  if [ -s "$NVM_SH" ]; then
+    set +eu            # nvm.sh 不相容 set -e / set -u
+    . "$NVM_SH"
+    nvm use >/dev/null # 讀取專案根目錄的 .nvmrc
+    set -eu
+  fi
+  NODE_MAJOR=$(node -v 2>/dev/null | sed -E 's/^v([0-9]+).*/\1/' || true)
+  if [[ "$NODE_MAJOR" != "16" ]]; then
+    echo "錯誤：需要 Node 16，目前是 $(node -v 2>/dev/null || echo '未安裝')。請先執行 nvm install 16"; exit 1
+  fi
+  echo "使用 Node $(node -v)"
+fi
+
+if [ "$ENV" == "production" ]; then
+  confirm "即將部署到【正式站】(${TARGET})，範圍：${TARGET_PART}。"
+fi
+
+# ===== build =====
+if $DO_WEB; then
+  echo "=== [$ENV] 建置網頁前台 (react_src) using .env.$ENV ==="
+  ENV_FILE=".env.$ENV" npm run build
+fi
+
+if $DO_ADMIN; then
+  echo "=== [$ENV] 建置管理介面 (Next.js) using .env.$ENV ==="
+  rm -rf react-backend/app/.next
+  (
+    cd react-backend/app
+    # package-lock 有變動或 node_modules 不存在時才重新安裝
+    if [ ! -d node_modules ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then
+      npm ci
+    fi
+    npx dotenv -e ".env.$ENV" -- npm run build
+  )
+fi
+
+# ===== 同步 build 產物 =====
+if $DO_ADMIN; then
+  echo "=== 以 dry-run 顯示 .next 會被刪除/變更的檔案 ==="
+  rsync -aRv --no-perms --delete -n react-backend/app/.next "$TARGET:$REMOTE_PATH" -e "$SSH_OPT"
+  confirm "以上 .next 變更無誤？"
+  rsync -aRv --no-perms --delete react-backend/app/.next "$TARGET:$REMOTE_PATH" -e "$SSH_OPT"
+fi
+
+if $DO_WEB; then
+  rsync -aRv --no-perms static/react_component/*.js "$TARGET:$REMOTE_PATH" -e "$SSH_OPT"
+fi
+
+# ===== 伺服器：git pull + 重啟 =====
+# django 重啟時會自動 collectstatic，所以前台 bundle 與程式碼更新都只需重啟 django
+REMOTE_CMD="cd $REMOTE_PATH && git pull --ff-only"
+if [[ "$TARGET_PART" != "admin" ]]; then
+  REMOTE_CMD="$REMOTE_CMD && make $MK-restart-web"
+fi
+if $DO_ADMIN; then
+  REMOTE_CMD="$REMOTE_CMD && make $MK-restart-admin"
+fi
+
+echo "=== 在 $TARGET 執行：$REMOTE_CMD ==="
+$SSH_OPT -t "$TARGET" "$REMOTE_CMD"
+
+echo ""
+echo "部署完成（${ENV} / ${TARGET_PART}）。請依 DEPLOY.md 的「部署後檢查」確認網站正常。"

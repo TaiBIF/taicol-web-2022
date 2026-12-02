@@ -2,7 +2,7 @@
 <!-- Solr managed schema - automatically generated - DO NOT EDIT -->
 <schema name="default-config" version="1.6">
   <uniqueKey>id</uniqueKey>
-  <fieldType name="_nest_path_" class="solr.NestPathField" omitTermFreqAndPositions="true" omitNorms="true" maxCharsForDocValues="-1" stored="false" multiValued="false"/>
+  <fieldType name="_nest_path_" class="solr.NestPathField" maxCharsForDocValues="-1" omitNorms="true" omitTermFreqAndPositions="true" stored="false" multiValued="false"/>
   <fieldType name="ancestor_path" class="solr.TextField">
     <analyzer type="index">
       <tokenizer class="solr.KeywordTokenizerFactory"/>
@@ -42,7 +42,7 @@
   </fieldType>
   <fieldType name="ignored" class="solr.StrField" indexed="false" stored="false" multiValued="true"/>
   <fieldType name="location" class="solr.LatLonPointSpatialField" docValues="true"/>
-  <fieldType name="location_rpt" class="solr.SpatialRecursivePrefixTreeFieldType" spatialContextFactory="JTS" autoIndex="true" geo="true" omitNorms="true" omitTermFreqAndPositions="true" maxDistErr="0.001" termOffsets="false" distErrPct="0.025" distanceUnits="kilometers" termPositions="false" omitPositions="true"/>
+  <fieldType name="location_rpt" class="solr.SpatialRecursivePrefixTreeFieldType" geo="true" omitNorms="true" omitTermFreqAndPositions="true" maxDistErr="0.001" spatialContextFactory="JTS" termOffsets="false" distErrPct="0.025" distanceUnits="kilometers" termPositions="false" omitPositions="true" autoIndex="true"/>
   <fieldType name="lowercase" class="solr.TextField" positionIncrementGap="100">
     <analyzer>
       <tokenizer class="solr.KeywordTokenizerFactory"/>
@@ -451,69 +451,71 @@
   <field name="_root_" type="string" docValues="false" indexed="true" stored="false"/>
   <field name="_text_" type="text_general" multiValued="true" indexed="true" stored="false"/>
   <field name="_version_" type="plong" indexed="false" stored="false"/>
-
-  <field name="id" type="string" multiValued="false" indexed="true" required="true" stored="true"/>
- <field name="search_name" type="string"/>
- <field name="search_name_wo_rank" type="string"/>
- <field name="formatted_search_name" type="string"/>
- <field name="taxon_name_id" type="string"/> <!-- 這邊是search name的taxon_name_id 若是中文名則為空值 -->
- <field name="rank_id" type="string"/>
-  <!-- 以下為對到taxon的資訊 -->
- <field name="formatted_accepted_name" type="string"/>
- <field name="taxon_id" type="string"/>
- <field name="taxon_rank_id" type="string"/>
- <field name="alien_type" type="string"/>
- <field name="status" type="string"/>
- <field name="taxon_group" type="string" indexed="true" stored="true"/>
- <field name="taxon_group_c" type="string" indexed="true" stored="true"/>
- <field name="protected" type="string" indexed="true" stored="true"/>
- <field name="redlist" type="string" indexed="true" stored="true"/>
- <field name="iucn" type="string" indexed="true" stored="true"/>
- <field name="cites" type="string" indexed="true" stored="true"/>
- <field name="sensitive" type="string" indexed="true" stored="true"/>
- <field name="is_endemic" type="boolean"/>
- <field name="is_fossil" type="boolean"/>
- <field name="is_terrestrial" type="boolean"/>
- <field name="is_freshwater" type="boolean"/>
- <field name="is_brackish" type="boolean"/>
- <field name="is_marine" type="boolean"/>
- <field name="is_cultured" type="boolean" indexed="true" stored="true"/>
- <field name="is_in_taiwan" type="boolean" indexed="true" stored="true"/>
- <field name="is_hybrid" type="boolean"/>
- <field name="not_official" type="boolean" indexed="true" stored="true"/>
- <field name="is_deleted" type="boolean" indexed="true" stored="true"/>
- <field name="new_taxon_id" type="string" indexed="true" stored="true"/>
- <field name="path" type="string" indexed="true" stored="true"/>
- <field name="parent_taxon_id" type="string" indexed="true" stored="true"/>
- <field name="lin_path" type="string" indexed="true" stored="true"/>
- <field name="lin_parent_taxon_id" type="string" indexed="true" stored="true"/>
- <field name="created_at" type="pdates"/>
- <field name="updated_at" type="pdates" indexed="true" stored="true"/>
-  <field name="is_primary_common_name" type="boolean"/>
-  <field name="kingdom" type="string" indexed="true" stored="true"/>
-  <field name="kingdom_c" type="string" indexed="true" stored="true"/>
-  <field name="phylum" type="string" indexed="true" stored="true"/>
-  <field name="phylum_c" type="string" indexed="true" stored="true"/>
+  <field name="accepted_taxon_name_id" type="string"/>
+  <field name="alien_status_note" type="string"/>
+  <field name="alien_type" type="string"/>
+  <field name="alternative_name_c" type="string"/>
+  <field name="cites" type="string"/>
   <field name="class" type="string" indexed="true" stored="true"/>
   <field name="class_c" type="string" indexed="true" stored="true"/>
-  <field name="order" type="string" indexed="true" stored="true"/>
-  <field name="order_c" type="string" indexed="true" stored="true"/>
+  <field name="common_name_c" type="string"/>
+  <field name="created_at" type="pdates"/>
   <field name="family" type="string" indexed="true" stored="true"/>
   <field name="family_c" type="string" indexed="true" stored="true"/>
+  <field name="fixed_reference_id" type="plongs"/>
+  <field name="fixed_reference_usage_id" type="plongs"/>
+  <field name="fixed_taxon_name_id" type="plongs"/>
+  <field name="formatted_accepted_name" type="string"/>
+  <field name="formatted_misapplied" type="string"/>
+  <field name="formatted_search_name" type="string"/>
+  <field name="formatted_synonyms" type="string"/>
   <field name="genus" type="string" indexed="true" stored="true"/>
   <field name="genus_c" type="string" indexed="true" stored="true"/>
- <field name="accepted_taxon_name_id" type="string"/> <!-- 這邊是accepted_taxon_name_id 若是中文名則為空值 -->
- <field name="simple_name" type="string"/> 
- <field name="name_author" type="string"/> 
- <field name="synonyms" type="string"/> 
- <field name="formatted_synonyms" type="string"/> 
- <field name="misapplied" type="string"/> 
- <field name="formatted_misapplied" type="string"/> 
- <field name="common_name_c" type="string"/>
- <field name="alternative_name_c" type="string"/> 
- <field name="alien_status_note" type="string"/> 
-
-
+  <field name="id" type="string" multiValued="false" indexed="true" required="true" stored="true"/>
+  <field name="is_brackish" type="boolean"/>
+  <field name="is_cultured" type="boolean" indexed="true" stored="true"/>
+  <field name="is_deleted" type="boolean" indexed="true" stored="true"/>
+  <field name="is_endemic" type="boolean"/>
+  <field name="is_fossil" type="boolean"/>
+  <field name="is_freshwater" type="boolean"/>
+  <field name="is_hybrid" type="boolean"/>
+  <field name="is_in_taiwan" type="boolean" indexed="true" stored="true"/>
+  <field name="is_marine" type="boolean"/>
+  <field name="is_primary_common_name" type="boolean"/>
+  <field name="is_terrestrial" type="boolean"/>
+  <field name="iucn" type="string"/>
+  <field name="kingdom" type="string" indexed="true" stored="true"/>
+  <field name="kingdom_c" type="string" indexed="true" stored="true"/>
+  <field name="lin_parent_taxon_id" type="string" indexed="true" stored="true"/>
+  <field name="lin_path" type="string" indexed="true" stored="true"/>
+  <field name="misapplied" type="string"/>
+  <field name="name_author" type="string"/>
+  <field name="new_taxon_id" type="string" indexed="true" stored="true"/>
+  <field name="not_official" type="boolean" indexed="true" stored="true"/>
+  <field name="order" type="string" indexed="true" stored="true"/>
+  <field name="order_c" type="string" indexed="true" stored="true"/>
+  <field name="parent_taxon_id" type="string" indexed="true" stored="true"/>
+  <field name="path" type="string" indexed="true" stored="true"/>
+  <field name="phylum" type="string" indexed="true" stored="true"/>
+  <field name="phylum_c" type="string" indexed="true" stored="true"/>
+  <field name="protected" type="string"/>
+  <field name="rank_id" type="string"/>
+  <field name="redlist" type="string"/>
+  <field name="search_name" type="string"/>
+  <field name="search_name_author" type="string"/>
+  <field name="search_name_with_author" type="string"/>
+  <field name="search_name_wo_rank_with_author" type="string"/>
+  <field name="search_name_wo_rank" type="string"/>
+  <field name="sensitive" type="string"/>
+  <field name="simple_name" type="string"/>
+  <field name="status" type="string"/>
+  <field name="synonyms" type="string"/>
+  <field name="taxon_group" type="string" indexed="true" stored="true"/>
+  <field name="taxon_group_c" type="string" indexed="true" stored="true"/>
+  <field name="taxon_id" type="string"/>
+  <field name="taxon_name_id" type="string"/>
+  <field name="taxon_rank_id" type="string"/>
+  <field name="updated_at" type="pdates" indexed="true" stored="true"/>
   <dynamicField name="*_txt_en_split_tight" type="text_en_splitting_tight" indexed="true" stored="true"/>
   <dynamicField name="*_descendent_path" type="descendent_path" indexed="true" stored="true"/>
   <dynamicField name="*_ancestor_path" type="ancestor_path" indexed="true" stored="true"/>
@@ -583,5 +585,4 @@
   <dynamicField name="*_f" type="pfloat" indexed="true" stored="true"/>
   <dynamicField name="*_d" type="pdouble" indexed="true" stored="true"/>
   <dynamicField name="*_p" type="location" indexed="true" stored="true"/>
-
 </schema>

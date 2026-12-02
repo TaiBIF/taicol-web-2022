@@ -11,6 +11,7 @@ import time
 import requests
 import unicodedata
 import re
+import html
 from typing import List, Dict
 
 db_settings = {
@@ -203,11 +204,13 @@ lin_ranks = [50, 49, 3, 12, 18, 22, 26, 30, 34]
 sub_lin_ranks = [35,36,37,38,39,40,41,42,43,44,45,46]
 
 
-var_dict = requests.get("https://raw.githubusercontent.com/TaiBIF/tbia-portal/main/data/variants.json")
-var_dict = var_dict.json()
-
-comp_dict = requests.get("https://raw.githubusercontent.com/TaiBIF/tbia-portal/main/data/composites.json")
-comp_dict = comp_dict.json()
+# 由 scripts/fetch_char_maps.py 在容器啟動時從 tbia-portal 抓取並快取（來源仍是 tbia-portal repo）
+from conf.settings import BASE_DIR
+_CHAR_MAP_DIR = BASE_DIR / 'data' / 'cache'
+with open(_CHAR_MAP_DIR / 'variants.json', encoding='utf-8') as _fp:
+    var_dict = json.load(_fp)
+with open(_CHAR_MAP_DIR / 'composites.json', encoding='utf-8') as _fp:
+    comp_dict = json.load(_fp)
 
 # 1. 異體字群組
 
@@ -267,6 +270,32 @@ def is_alpha(word):
         return word.encode('ascii').isalpha()
     except:
         return False
+
+
+def case_insensitive_regex(text):
+    """把英文字母改成 [Aa] 形式（給 Solr string 欄位的 regex 用）"""
+    return ''.join(f"[{j.upper()}{j.lower()}]" if is_alpha(j) else j for j in text)
+
+
+# 學名＋作者搜尋欄位用的字串正規化
+# 注意：update-service utils/names.py 與 taicol-api scripts/backfill_search_name_author.py 各有一份
+# 相同的 normalize_search_text，三份必須保持一致，否則索引與查詢的字串會對不上。
+_SEARCH_CHAR_MAP = str.maketrans({
+    'ø': 'o', 'Ø': 'O', 'æ': 'ae', 'Æ': 'AE', 'œ': 'oe', 'Œ': 'OE',
+    'ł': 'l', 'Ł': 'L', 'ß': 'ss', 'đ': 'd', 'Đ': 'D', 'ı': 'i',
+    '’': "'", '‘': "'", 'ʼ': "'", '`': "'",
+})
+
+
+def normalize_search_text(text):
+    """搜尋用字串：去 HTML 標籤／實體、去重音、合併空白。只用在學名（非中文）。"""
+    if not text:
+        return ''
+    text = html.unescape(re.sub(r'<[^>]+>', '', str(text)))
+    text = unicodedata.normalize('NFKD', text)
+    text = ''.join(c for c in text if not unicodedata.combining(c))
+    text = text.translate(_SEARCH_CHAR_MAP)
+    return ' '.join(text.split())
 
 
 def create_conservation_note(data):
@@ -489,7 +518,7 @@ def return_download_file_by_solr(query_list, is_chinese, boost_query='*:*', sort
         df = df.replace({np.nan: '', None: ''})
 
         # 欄位順序
-        cols = ['search_name','usage_status','taxon_id','name_id','simple_name','name_author','formatted_name','synonyms','formatted_synonyms','misapplied','formatted_misapplied','rank',
+        cols = ['search_name','search_name_author','usage_status','taxon_id','name_id','simple_name','name_author','formatted_name','synonyms','formatted_synonyms','misapplied','formatted_misapplied','rank',
                 'common_name_c','alternative_name_c','is_hybrid','is_in_taiwan','is_endemic','alien_type','alien_status_note','is_fossil','is_terrestrial','is_freshwater',
                 'is_brackish','is_marine','not_official','cites','iucn','redlist','protected','sensitive','created_at','updated_at',
                 'kingdom','kingdom_c','phylum','phylum_c','class','class_c','order','order_c','family','family_c','genus','genus_c']
