@@ -2311,19 +2311,22 @@ def get_conditioned_solr_search(req):
             prefix_q = f"search_name:/{keyword_reg_}.*/ OR search_name_wo_rank:/{keyword_wo_rank_reg_}.*/"
         else:
             # 學名：可只輸入學名，也可輸入「學名 + 作者」
-            # with_author 欄位一定以學名開頭（無作者時等於學名），所以開頭為／包含只查 with_author 欄位即可
+            # 學名欄位與 with_author 欄位都要查：雜交公式名的 with_author 是「親本1 作者1 × 親本2 作者2」，
+            # 作者夾在 × 前面，跨過 × 的關鍵字只能靠 search_name / search_name_wo_rank 比對
             name_exact = f"search_name:/{keyword_reg_}/ OR search_name_wo_rank:/{keyword_wo_rank_reg_}/"
+            name_prefix = f"search_name:/{keyword_reg_}.*/ OR search_name_wo_rank:/{keyword_wo_rank_reg_}.*/"
             author_exact = f"search_name_with_author:/{keyword_plain_reg_}/ OR search_name_wo_rank_with_author:/{keyword_plain_wo_rank_reg_}/"
             author_prefix = f"search_name_with_author:/{keyword_plain_reg_}.*/ OR search_name_wo_rank_with_author:/{keyword_plain_wo_rank_reg_}.*/"
             if keyword_type == "equal":
                 keyword_str = f"{name_exact} OR {author_exact}"
             elif keyword_type == "startwith":
-                keyword_str = author_prefix
+                keyword_str = f"{name_prefix} OR {author_prefix}"
             else: # contain
-                keyword_str = f"search_name_with_author:/.*{keyword_plain_reg_}.*/ OR search_name_wo_rank_with_author:/.*{keyword_plain_wo_rank_reg_}.*/"
+                keyword_str = (f"search_name:/.*{keyword_reg_}.*/ OR search_name_wo_rank:/.*{keyword_wo_rank_reg_}.*/ OR "
+                               f"search_name_with_author:/.*{keyword_plain_reg_}.*/ OR search_name_wo_rank_with_author:/.*{keyword_plain_wo_rank_reg_}.*/")
 
             exact_q = f"{name_exact} OR {author_exact}"
-            prefix_q = author_prefix
+            prefix_q = f"{name_prefix} OR {author_prefix}"
 
         query_list.append(keyword_str)
 
