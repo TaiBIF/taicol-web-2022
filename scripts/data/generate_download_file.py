@@ -1,3 +1,4 @@
+# 2026-12 deprecated 已移至taicol-update-service
 # 產生供使用者下載的名錄檔案
 # 學名階層 要使用線上的db
 
