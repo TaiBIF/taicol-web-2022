@@ -4,14 +4,14 @@
  * POST /api/publish/release
  *   Authorization: Bearer <RELEASE_PUBLISH_TOKEN>（app/.env）
  *   multipart：month（YYYY-MM）、name_count、taxon_count、taiwan_species_count，
- *              檔案 name、taxon、namecode（檔名 TaiCOL_<kind>_YYYYMMDD.zip）
+ *              檔案 name、taxon（檔名 TaiCOL_<kind>_YYYYMMDD.zip；2026-12 起不再發佈新舊學名編碼對照 namecode）
  *
- * 月份與日期取自檔名（TaiCOL_<kind>_YYYYMMDD.zip，三個檔名的日期要相同）：month 必須等於檔名的年月；
- * publishedDate＝檔名的日期＋發佈當下的時間（台北時間），三筆依序各差 1 秒（新增順序同 2026-08）。
+ * 月份與日期取自檔名（TaiCOL_<kind>_YYYYMMDD.zip，各檔名的日期要相同）：month 必須等於檔名的年月；
+ * publishedDate＝檔名的日期＋發佈當下的時間（台北時間），各筆依序差 1 秒（新增順序同 2026-08）。
  *
  * 1. 這個月份已有任一筆下載紀錄，或 public/upload 已有同名檔 → 409，不覆蓋、不新增
- * 2. 三個檔案存到 public/upload（與後台手動上傳同一個目錄、同樣用原檔名）
- * 3. 同一個 transaction 新增三筆 downloads（publish=1、publishedDate=現在）與 download_files
+ * 2. 檔案存到 public/upload（與後台手動上傳同一個目錄、同樣用原檔名）
+ * 3. 同一個 transaction 新增各筆 downloads（publish=1、publishedDate=現在）與 download_files
  * 失敗時刪掉這次存的檔案。
  *
  * 不放在 /api/admin 底下：認證方式不同（token，不是登入）。
@@ -32,16 +32,15 @@ export const config = {
   },
 };
 
-type Kind = 'name' | 'taxon' | 'namecode';
+type Kind = 'name' | 'taxon';
 
-// 新增順序與 2026-08（downloads id 149、151、152）相同；文字照當時的格式
-const KINDS: Kind[] = ['name', 'taxon', 'namecode'];
-const CATEGORY: Record<Kind, number> = { name: 6, taxon: 7, namecode: 5 };
+// 新增順序與 2026-08（downloads id 149、151）相同；文字照當時的格式（2026-12 拿掉 namecode，舊月份的紀錄不動）
+const KINDS: Kind[] = ['name', 'taxon'];
+const CATEGORY: Record<Kind, number> = { name: 6, taxon: 7 };
 
 const titles = (month: string): Record<Kind, { title: string; title_eng: string }> => ({
   name: { title: `學名檔案${month}`, title_eng: `Name Checklist ${month}` },
   taxon: { title: `物種檔案${month}`, title_eng: `Taxon Checklist ${month}` },
-  namecode: { title: `新舊學名編碼對照${month}`, title_eng: `New/Old TaiCOL Namecode Matching List ${month}` },
 });
 
 type Counts = { name_count: number; taxon_count: number; taiwan_species_count: number };
@@ -52,7 +51,6 @@ const descriptions = (c: Counts): Record<Kind, { description: string; descriptio
     description: `共 ${c.taxon_count} 筆（${c.taiwan_species_count} 種）`,
     description_eng: `total ${c.taxon_count} records (${c.taiwan_species_count} species)`,
   },
-  namecode: { description: '舊版臺灣物種名錄學名編碼對照新版學名編碼', description_eng: 'name_code vs. Name ID' },
 });
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -81,7 +79,7 @@ function authorized(req: NextApiRequest): boolean {
 }
 
 function parseForm(req: NextApiRequest): Promise<{ fields: Fields; files: Files }> {
-  const form = formidable({ maxFileSize: MAX_FILE_SIZE, maxFiles: 3, multiples: false });
+  const form = formidable({ maxFileSize: MAX_FILE_SIZE, maxFiles: KINDS.length, multiples: false });
   return new Promise((resolve, reject) => {
     form.parse(req, (err, fields, files) => (err ? reject(err) : resolve({ fields, files })));
   });
@@ -128,7 +126,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       byKind[kind] = f;
     }
     const dates = KINDS.map((k) => (fileNameRe(k).exec(byKind[k].originalFilename as string) as RegExpExecArray)[1]);
-    if (new Set(dates).size !== 1) return json(res, 400, { status: false, error: '三個檔名的日期不同' });
+    if (new Set(dates).size !== 1) return json(res, 400, { status: false, error: '各檔名的日期不同' });
     const fileDate = dates[0];
     if (month !== `${fileDate.slice(0, 4)}-${fileDate.slice(4, 6)}`)
       return json(res, 400, { status: false, error: `month（${month}）與檔名日期（${fileDate}）不符` });
